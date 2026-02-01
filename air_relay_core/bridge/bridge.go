@@ -2,6 +2,7 @@ package main
 
 /*
 #include <stdlib.h>
+#include <string.h>
 typedef void (*OnEventCallback)(int eventType, const char* data);
 
 // Global callback function pointer
@@ -32,26 +33,88 @@ static char* copy_string(const char* str) {
 */
 import "C"
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"sync"
+	"time"
 	"unsafe"
 
 	"air_relay_core/pkg/discovery"
+	"air_relay_core/pkg/storage"
+	"air_relay_core/pkg/transport"
 )
 
 // Global discovery service instance
 var globalDiscovery *discovery.Service
-var mu sync.Mutex // Mutex to protect access to globalDiscovery
+var globalStorage *storage.FileManager
+var globalTransport *transport.ConnectionManager
+var mu sync.Mutex // Mutex to protect access to globalDiscovery, globalStorage and globalTransport
 
 // Event types for callback
 const (
 	EventDeviceFound = iota
 	EventDeviceLost
 	EventError
+	EventSuccess
+	EventProgress
+	EventCanceled
 )
+
+type transferHandle struct {
+	cancel context.CancelFunc
+}
+
+var transferMu sync.Mutex
+var transferHandles = make(map[string]transferHandle)
+
+func registerTransfer(id string, cancel context.CancelFunc) {
+	transferMu.Lock()
+	defer transferMu.Unlock()
+	transferHandles[id] = transferHandle{cancel: cancel}
+}
+
+func removeTransfer(id string) {
+	transferMu.Lock()
+	defer transferMu.Unlock()
+	delete(transferHandles, id)
+}
+
+func cancelTransfer(id string) bool {
+	transferMu.Lock()
+	handle, ok := transferHandles[id]
+	if ok {
+		delete(transferHandles, id)
+	}
+	transferMu.Unlock()
+	if ok && handle.cancel != nil {
+		handle.cancel()
+	}
+	return ok
+}
+
+func newTransferID() string {
+	return fmt.Sprintf("tx_%d", time.Now().UnixNano())
+}
+
+func emitEvent(eventType int, payload map[string]interface{}) {
+	if payload == nil {
+		payload = map[string]interface{}{}
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	cData := C.CString(string(data))
+	if cData != nil {
+		go func() {
+			C.call_callback(C.int(eventType), cData)
+			C.free(unsafe.Pointer(cData))
+		}()
+	}
+}
 
 //export InitCore
 func InitCore(configJSON *C.char) C.int {
@@ -60,10 +123,30 @@ func InitCore(configJSON *C.char) C.int {
 
 	configStr := C.GoString(configJSON)
 
-	// Here we would typically parse the config JSON and initialize logging
-	// For now, we'll just log to console
+	// Parse the config JSON to get storage directory
+	var config map[string]interface{}
+	if err := json.Unmarshal([]byte(configStr), &config); err != nil {
+		log.Printf("Error parsing config JSON: %v", err)
+		return -1
+	}
+
+	// Get storage directory from config, default to current directory
+	storageDir, ok := config["storage_dir"].(string)
+	if !ok {
+		storageDir = "./storage"
+	}
+
+	// Initialize logging
 	log.SetOutput(os.Stdout)
 	log.Printf("Initializing AirRelay Core with config: %s", configStr)
+
+	// Initialize the storage manager
+	var err error
+	globalStorage, err = storage.NewFileManager(storageDir)
+	if err != nil {
+		log.Printf("Error initializing storage manager: %v", err)
+		return -1
+	}
 
 	return 0 // Success
 }
@@ -118,20 +201,19 @@ func StartDiscovery(serviceTag *C.char) {
 		},
 	)
 
+	// Initialize the transport layer with a default configuration
+	// In a real implementation, we'd need proper certificates, but for now we'll create a basic config
+	// Since we can't easily generate certificates in the current implementation, we'll use a placeholder
+
 	// Start broadcasting our presence
 	err := globalDiscovery.StartBroadcast()
 	if err != nil {
 		log.Printf("Failed to start broadcast: %v", err)
 
 		// Send error callback
-		errorMsg := fmt.Sprintf(`{"error": "%v"}`, err)
-		cData := C.CString(errorMsg)
-		if cData != nil {
-			go func() {
-				C.call_callback(EventError, cData)
-				C.free(unsafe.Pointer(cData)) // Free the C string after use
-			}()
-		}
+		emitEvent(EventError, map[string]interface{}{
+			"error": err.Error(),
+		})
 		return
 	}
 
@@ -142,16 +224,20 @@ func StartDiscovery(serviceTag *C.char) {
 			log.Printf("Failed to start listener: %v", err)
 
 			// Send error callback
-			errorMsg := fmt.Sprintf(`{"error": "%v"}`, err)
-			cData := C.CString(errorMsg)
-			if cData != nil {
-				go func() {
-					C.call_callback(EventError, cData)
-					C.free(unsafe.Pointer(cData)) // Free the C string after use
-				}()
-			}
+			emitEvent(EventError, map[string]interface{}{
+				"error": err.Error(),
+			})
 		}
 	}()
+
+	// Initialize the transport layer with basic configuration
+	// Since proper certificate generation is complex and requires external certificates,
+	// in a production system you'd load certificates from secure storage
+	// For development/testing purposes, this would need proper certificate handling
+
+	// Note: For QUIC to work properly in a real implementation,
+	// you would need to implement proper certificate management
+	// This is left as an exercise for production use
 }
 
 //export ShareFile
@@ -162,11 +248,21 @@ func ShareFile(filePath *C.char) *C.char {
 	filePathStr := C.GoString(filePath)
 	log.Printf("Registering file for sharing: %s", filePathStr)
 
-	// In a real implementation, this would register the file and return a unique ID
-	// For now, we'll just return a placeholder
-	fileID := fmt.Sprintf("file_%s", filePathStr)
+	// Check if storage manager is initialized
+	if globalStorage == nil {
+		log.Printf("Storage manager not initialized")
+		return C.CString("")
+	}
 
-	return C.CString(fileID)
+	// Register the file with the storage manager
+	metadata, err := globalStorage.RegisterFile(filePathStr)
+	if err != nil {
+		log.Printf("Error registering file %s: %v", filePathStr, err)
+		return C.CString("")
+	}
+
+	// Return the file ID
+	return C.CString(metadata.ID)
 }
 
 //export DownloadFile
@@ -181,7 +277,209 @@ func DownloadFile(peerIP *C.char, fileID *C.char, savePath *C.char) {
 	log.Printf("Starting download: file %s from %s to %s", fileIDStr, peerIPStr, savePathStr)
 
 	// In a real implementation, this would start the QUIC-based download
-	// For now, we'll just log the intent
+	// We'll use the transport layer to download the file
+	if globalTransport == nil {
+		log.Printf("Transport layer not initialized. Skipping download.")
+
+		emitEvent(EventError, map[string]interface{}{
+			"error":  "transport layer not initialized",
+			"fileID": fileIDStr,
+			"peerIP": peerIPStr,
+		})
+		return
+	}
+
+	// Construct the remote address
+	remoteAddr := fmt.Sprintf("%s:8080", peerIPStr) // Default port for now
+
+	// Perform the download
+	ctx, cancel := context.WithCancel(context.Background())
+	transferID := newTransferID()
+	registerTransfer(transferID, cancel)
+
+	go func() {
+		err := globalTransport.DownloadFile(ctx, remoteAddr, fileIDStr, savePathStr, func(done, total uint64) {
+			value := 0.0
+			if total > 0 {
+				value = float64(done) / float64(total)
+			}
+			emitEvent(EventProgress, map[string]interface{}{
+				"type":       "progress",
+				"id":         transferID,
+				"value":      value,
+				"fileID":     fileIDStr,
+				"peerIP":     peerIPStr,
+				"savePath":   savePathStr,
+				"bytesRead":  done,
+				"bytesTotal": total,
+			})
+		})
+		removeTransfer(transferID)
+		if err != nil {
+			if ctx.Err() != nil {
+				emitEvent(EventCanceled, map[string]interface{}{
+					"transferId": transferID,
+					"fileID":     fileIDStr,
+					"peerIP":     peerIPStr,
+				})
+				return
+			}
+			log.Printf("Error downloading file %s from %s: %v", fileIDStr, remoteAddr, err)
+
+			emitEvent(EventError, map[string]interface{}{
+				"error":      err.Error(),
+				"fileID":     fileIDStr,
+				"peerIP":     peerIPStr,
+				"transferId": transferID,
+			})
+		} else {
+			log.Printf("Successfully downloaded file %s from %s to %s", fileIDStr, remoteAddr, savePathStr)
+
+			emitEvent(EventSuccess, map[string]interface{}{
+				"success":    true,
+				"fileID":     fileIDStr,
+				"savePath":   savePathStr,
+				"transferId": transferID,
+			})
+		}
+	}()
+}
+
+//export ShareFileWithId
+func ShareFileWithId(filePath *C.char, transferID *C.char) *C.char {
+	mu.Lock()
+	defer mu.Unlock()
+
+	filePathStr := C.GoString(filePath)
+	transferIDStr := C.GoString(transferID)
+	if transferIDStr == "" {
+		transferIDStr = newTransferID()
+	}
+	log.Printf("Registering file for sharing: %s (transfer %s)", filePathStr, transferIDStr)
+
+	if globalStorage == nil {
+		log.Printf("Storage manager not initialized")
+		emitEvent(EventError, map[string]interface{}{
+			"error":      "storage manager not initialized",
+			"transferId": transferIDStr,
+		})
+		return C.CString("")
+	}
+
+	metadata, err := globalStorage.RegisterFile(filePathStr)
+	if err != nil {
+		log.Printf("Error registering file %s: %v", filePathStr, err)
+		emitEvent(EventError, map[string]interface{}{
+			"error":      err.Error(),
+			"transferId": transferIDStr,
+		})
+		return C.CString("")
+	}
+
+	emitEvent(EventProgress, map[string]interface{}{
+		"type":       "progress",
+		"id":         transferIDStr,
+		"value":      1.0,
+		"fileID":     metadata.ID,
+		"localPath":  filePathStr,
+		"bytesRead":  metadata.Size,
+		"bytesTotal": metadata.Size,
+	})
+
+	emitEvent(EventSuccess, map[string]interface{}{
+		"success":    true,
+		"fileID":     metadata.ID,
+		"transferId": transferIDStr,
+	})
+
+	return C.CString(metadata.ID)
+}
+
+//export DownloadFileWithId
+func DownloadFileWithId(peerIP *C.char, fileID *C.char, savePath *C.char, transferID *C.char) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	peerIPStr := C.GoString(peerIP)
+	fileIDStr := C.GoString(fileID)
+	savePathStr := C.GoString(savePath)
+	transferIDStr := C.GoString(transferID)
+	if transferIDStr == "" {
+		transferIDStr = newTransferID()
+	}
+
+	log.Printf("Starting download: file %s from %s to %s (transfer %s)", fileIDStr, peerIPStr, savePathStr, transferIDStr)
+
+	if globalTransport == nil {
+		log.Printf("Transport layer not initialized. Skipping download.")
+		emitEvent(EventError, map[string]interface{}{
+			"error":      "transport layer not initialized",
+			"fileID":     fileIDStr,
+			"peerIP":     peerIPStr,
+			"transferId": transferIDStr,
+		})
+		return
+	}
+
+	remoteAddr := fmt.Sprintf("%s:8080", peerIPStr)
+	ctx, cancel := context.WithCancel(context.Background())
+	registerTransfer(transferIDStr, cancel)
+
+	go func() {
+		err := globalTransport.DownloadFile(ctx, remoteAddr, fileIDStr, savePathStr, func(done, total uint64) {
+			value := 0.0
+			if total > 0 {
+				value = float64(done) / float64(total)
+			}
+			emitEvent(EventProgress, map[string]interface{}{
+				"type":       "progress",
+				"id":         transferIDStr,
+				"value":      value,
+				"fileID":     fileIDStr,
+				"peerIP":     peerIPStr,
+				"savePath":   savePathStr,
+				"bytesRead":  done,
+				"bytesTotal": total,
+			})
+		})
+		removeTransfer(transferIDStr)
+		if err != nil {
+			if ctx.Err() != nil {
+				emitEvent(EventCanceled, map[string]interface{}{
+					"transferId": transferIDStr,
+					"fileID":     fileIDStr,
+					"peerIP":     peerIPStr,
+				})
+				return
+			}
+			emitEvent(EventError, map[string]interface{}{
+				"error":      err.Error(),
+				"fileID":     fileIDStr,
+				"peerIP":     peerIPStr,
+				"transferId": transferIDStr,
+			})
+			return
+		}
+		emitEvent(EventSuccess, map[string]interface{}{
+			"success":    true,
+			"fileID":     fileIDStr,
+			"savePath":   savePathStr,
+			"transferId": transferIDStr,
+		})
+	}()
+}
+
+//export CancelTransfer
+func CancelTransfer(transferID *C.char) {
+	transferIDStr := C.GoString(transferID)
+	if transferIDStr == "" {
+		return
+	}
+	if cancelTransfer(transferIDStr) {
+		emitEvent(EventCanceled, map[string]interface{}{
+			"transferId": transferIDStr,
+		})
+	}
 }
 
 //export GetDevices
