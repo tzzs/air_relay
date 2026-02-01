@@ -175,6 +175,43 @@ type AirRelayCore interface {
 - 实现响应式设计适配各种屏幕尺寸
 - 国际化支持 (i18n)
 
+## 项目管理
+
+### OpenSpec 工作流
+
+本项目使用 OpenSpec 进行变更管理。所有重大变更都遵循提案 → 规范 → 设计 → 任务的工作流程进行实施。
+
+### 项目结构说明
+
+- **air_relay_core**: Go 实现的核心功能模块，包含服务发现、传输协议、存储等功能
+- **air_relay_app**: Flutter UI 层，提供跨平台用户界面
+- **openspec/**: OpenSpec 变更工件和规范文档
+- **scripts/**: 自动化脚本和工具
+
+### 开发工作流
+
+1. Fork 仓库并克隆到本地
+2. 创建功能分支 (`git checkout -b feature/amazing-feature`)
+3. 进行更改并提交 (`git commit -m 'Add some amazing-feature'`)
+4. 推送至分支 (`git push origin feature/amazing-feature`)
+5. 创建 Pull Request
+
+## 技术栈
+
+### 核心技术
+
+- **Go**: 高性能后端逻辑和网络通信
+- **Flutter**: 跨平台UI框架
+- **mDNS**: 服务发现协议
+- **QUIC**: 高效传输协议
+- **CGO/FFI**: Go与Flutter之间的互操作
+
+### 依赖库
+
+- **github.com/hashicorp/mdns**: mDNS 服务发现
+- **github.com/quic-go/quic-go**: QUIC 传输实现
+- **Protocol Buffers**: 跨语言数据序列化
+
 ## 贡献指南
 
 请参阅 [CONTRIBUTING.md](./CONTRIBUTING.md) 了解 Git 提交规范。
@@ -182,6 +219,28 @@ type AirRelayCore interface {
 ## 许可证
 
 本项目采用 [MIT 许可证](./LICENSE)。
+
+## 故障排除
+
+### 常见问题
+
+1. **CGO 编译失败**
+   - 确保系统上安装了 C 编译器
+   - 在 macOS 上，安装 Xcode 命令行工具: `xcode-select --install`
+
+2. **Flutter 构建失败**
+   - 运行 `flutter doctor` 检查环境配置
+   - 确保已正确设置 ANDROID_HOME 和 JAVA_HOME
+
+3. **gomobile 未找到**
+   - 安装: `go install golang.org/x/mobile/cmd/gomobile@latest`
+   - 初始化: `gomobile init`
+
+### 调试技巧
+
+- 使用 `make check-env` 检查构建环境
+- 启用详细日志输出: `DEBUG=1 make build`
+- 查看核心日志: `go run cmd/main.go -log-level=debug`
 
 ## 路线图
 
