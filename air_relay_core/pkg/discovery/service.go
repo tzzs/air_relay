@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -72,8 +70,8 @@ func (s *Service) StartBroadcast() error {
 		"",             // Domain (use default)
 		"",             // Host name (use default)
 		s.port,         // Port
+		nil,            // IPs (use default)
 		info,           // TXT records
-		nil,            // Additional records
 	)
 
 	if err != nil {
@@ -143,16 +141,12 @@ func (s *Service) StartListener(ctx context.Context) error {
 	go s.monitorDevices()
 
 	// Perform initial mDNS query
-	queryCtx, cancel := context.WithTimeout(ctx, time.Second*10)
-	defer cancel()
-
-	err := mdns.Lookup(s.serviceName, entriesCh, &mdns.Config{
-		Ctx: queryCtx,
-	})
-
-	if err != nil {
-		return fmt.Errorf("failed to lookup mDNS service %s: %w", s.serviceName, err)
-	}
+	go func() {
+		err := mdns.Lookup(s.serviceName, entriesCh)
+		if err != nil {
+			log.Printf("Initial mDNS lookup failed: %v", err)
+		}
+	}()
 
 	// Continuous discovery
 	go func() {
@@ -162,7 +156,6 @@ func (s *Service) StartListener(ctx context.Context) error {
 		for {
 			select {
 			case <-ticker.C:
-				queryCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				entriesCh := make(chan *mdns.ServiceEntry, 4)
 
 				go func() {
@@ -196,13 +189,10 @@ func (s *Service) StartListener(ctx context.Context) error {
 					}
 				}()
 
-				err := mdns.Lookup(s.serviceName, entriesCh, &mdns.Config{
-					Ctx: queryCtx,
-				})
+				err := mdns.Lookup(s.serviceName, entriesCh)
 				if err != nil {
 					log.Printf("Periodic mDNS lookup failed: %v", err)
 				}
-				cancel()
 			case <-ctx.Done():
 				return
 			case <-s.stopCh:
