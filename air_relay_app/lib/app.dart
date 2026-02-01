@@ -179,7 +179,7 @@ class _AirRelayHomeScreenState extends State<AirRelayHomeScreen> with SingleTick
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: const Color(0xFF1B8A87).withOpacity(0.12),
+                color: const Color(0xFF1B8A87).withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(

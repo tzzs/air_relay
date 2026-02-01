@@ -31,20 +31,24 @@ ios:
 # Build for Desktop platforms
 desktop build-desktop:
 	@echo "构建桌面平台共享库..."
+	# Build the shared library from bridge package
+	CGO_ENABLED=1 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay.so ./bridge
+	@echo "Shared library built: ../air_relay_app/native/libairrelay.so"
+
 	# Build for Linux
-	CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay_linux_amd64.so ./cmd
+	CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay_linux_amd64.so ./bridge
 	@echo "Linux AMD64 库构建完成: ../air_relay_app/native/libairrelay_linux_amd64.so"
 
 	# Build for macOS AMD64
-	CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay_darwin_amd64.dylib ./cmd
+	CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay_darwin_amd64.dylib ./bridge
 	@echo "macOS AMD64 库构建完成: ../air_relay_app/native/libairrelay_darwin_amd64.dylib"
 
 	# Build for macOS ARM64
-	CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay_darwin_arm64.dylib ./cmd
+	CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay_darwin_arm64.dylib ./bridge
 	@echo "macOS ARM64 库构建完成: ../air_relay_app/native/libairrelay_darwin_arm64.dylib"
 
 	# Build for Windows AMD64
-	CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay_windows_amd64.dll ./cmd
+	CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -buildmode=c-shared -o ../air_relay_app/native/libairrelay_windows_amd64.dll ./bridge
 	@echo "Windows AMD64 库构建完成: ../air_relay_app/native/libairrelay_windows_amd64.dll"
 
 # 构建 iOS 平台库
@@ -61,7 +65,7 @@ build-all: build-android build-ios build-desktop
 clean:
 	@echo "清理构建产物..."
 	rm -f ../air_relay_app/native/*.so ../air_relay_app/native/*.dylib ../air_relay_app/native/*.dll
-	rm -f *.so *.dylib *.dll *.aar *.framework
+	rm -f *.so *.dylib *.dll *.h *.aar *.framework
 	rm -f ../air_relay_app/android/airrelay.aar
 	rm -f ../air_relay_app/ios/AirRelay.framework
 	@echo "清理完成"

@@ -1,6 +1,6 @@
 module air_relay_core
 
-go 1.22
+go 1.25
 
 require (
 	github.com/hashicorp/mdns v1.0.6
