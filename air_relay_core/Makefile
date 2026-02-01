@@ -4,21 +4,21 @@
 
 # Build for Android
 android:
-	gomobile bind -v -target=android ./air_relay_core
+	gomobile bind -v -target=android .
 
 # Build for iOS
 ios:
-	gomobile bind -v -target=ios ./air_relay_core
+	gomobile bind -v -target=ios .
 
 # Build for Desktop platforms
 desktop:
 	# Build for Linux
-	GOOS=linux GOARCH=amd64 go build -buildmode=c-shared -o air_relay_linux_amd64.so ./air_relay_core/cmd
+	CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -buildmode=c-shared -o air_relay_linux_amd64.so ./cmd
 	# Build for macOS
-	GOOS=darwin GOARCH=amd64 go build -buildmode=c-shared -o air_relay_darwin_amd64.dylib ./air_relay_core/cmd
-	GOOS=darwin GOARCH=arm64 go build -buildmode=c-shared -o air_relay_darwin_arm64.dylib ./air_relay_core/cmd
+	CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -buildmode=c-shared -o air_relay_darwin_amd64.dylib ./cmd
+	CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -buildmode=c-shared -o air_relay_darwin_arm64.dylib ./cmd
 	# Build for Windows
-	GOOS=windows GOARCH=amd64 go build -buildmode=c-shared -o air_relay_windows_amd64.dll ./air_relay_core/cmd
+	CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -buildmode=c-shared -o air_relay_windows_amd64.dll ./cmd
 
 # Clean build artifacts
 clean:
