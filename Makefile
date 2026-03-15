@@ -1,7 +1,7 @@
 # AirRelay Project-wide Makefile
 # 用于构建跨平台的 AirRelay 应用的整体管理
 
-.PHONY: all build clean test fmt vet lint docker-build help ffi-build ffi-build-mobile ffi-build-ios ffi-build-android check-env
+.PHONY: all build clean test test-integration fmt vet lint docker-build help ffi-build ffi-build-mobile ffi-build-ios ffi-build-android check-env
 
 # 项目变量
 BINARY_NAME=airrelay
@@ -31,6 +31,7 @@ help:
 	@echo "  build-darwin     - 构建 macOS 平台的核心二进制文件"
 	@echo "  build-windows    - 构建 Windows 平台的核心二进制文件"
 	@echo "  test             - 运行所有测试"
+	@echo "  test-integration - 运行集成测试（需要网络）"
 	@echo "  fmt              - 格式化 Go 代码"
 	@echo "  vet              - 运行 Go vet 检查"
 	@echo "  lint             - 运行代码检查"
@@ -135,7 +136,7 @@ docker-build:
 ffi-build:
 	@echo "构建用于 Flutter FFI 的共享库..."
 	@mkdir -p $(APP_DIR)/native
-	@cd $(CORE_DIR) && go build -buildmode=c-shared -o ../$(APP_DIR)/native/libairrelay.so $(LDFLAGS) bridge/bridge.go
+	@cd $(CORE_DIR) && go build -buildmode=c-shared -o $(APP_DIR)/native/libairrelay.so $(LDFLAGS) bridge/bridge.go
 	@echo "FFI 共享库构建完成: $(APP_DIR)/native/libairrelay.so"
 	@echo "头文件生成: $(APP_DIR)/native/libairrelay.h"
 
@@ -143,22 +144,27 @@ ffi-build:
 ffi-build-ios:
 	@echo "构建 iOS 平台的库..."
 	@mkdir -p $(APP_DIR)/native
-	@cd $(CORE_DIR) && go build -buildmode=c-archive -o ../$(APP_DIR)/native/libairrelay.a $(LDFLAGS) bridge/bridge.go
+	@cd $(CORE_DIR) && go build -buildmode=c-archive -o $(APP_DIR)/native/libairrelay.a $(LDFLAGS) bridge/bridge.go
 	@echo "iOS 库构建完成: $(APP_DIR)/native/libairrelay.a"
 
 # 构建 Android 平台的库
 ffi-build-android:
 	@echo "构建 Android 平台的库..."
 	@mkdir -p $(APP_DIR)/native/android
-	@cd $(CORE_DIR) && CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC=aarch64-linux-android21-clang go build -buildmode=c-shared -o ../$(APP_DIR)/native/android/libairrelay_arm64.so $(LDFLAGS) bridge/bridge.go
-	@cd $(CORE_DIR) && CGO_ENABLED=1 GOOS=android GOARCH=arm   CC=armv7a-linux-androideabi21-clang go build -buildmode=c-shared -o ../$(APP_DIR)/native/android/libairrelay_arm.so $(LDFLAGS) bridge/bridge.go
-	@cd $(CORE_DIR) && CGO_ENABLED=1 GOOS=android GOARCH=amd64 CC=x86_64-linux-android21-clang go build -buildmode=c-shared -o ../$(APP_DIR)/native/android/libairrelay_amd64.so $(LDFLAGS) bridge/bridge.go
-	@cd $(CORE_DIR) && CGO_ENABLED=1 GOOS=android GOARCH=386   CC=i686-linux-android21-clang go build -buildmode=c-shared -o ../$(APP_DIR)/native/android/libairrelay_386.so $(LDFLAGS) bridge/bridge.go
+	@cd $(CORE_DIR) && CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC=aarch64-linux-android21-clang go build -buildmode=c-shared -o $(APP_DIR)/native/android/libairrelay_arm64.so $(LDFLAGS) bridge/bridge.go
+	@cd $(CORE_DIR) && CGO_ENABLED=1 GOOS=android GOARCH=arm   CC=armv7a-linux-androideabi21-clang go build -buildmode=c-shared -o $(APP_DIR)/native/android/libairrelay_arm.so $(LDFLAGS) bridge/bridge.go
+	@cd $(CORE_DIR) && CGO_ENABLED=1 GOOS=android GOARCH=amd64 CC=x86_64-linux-android21-clang go build -buildmode=c-shared -o $(APP_DIR)/native/android/libairrelay_amd64.so $(LDFLAGS) bridge/bridge.go
+	@cd $(CORE_DIR) && CGO_ENABLED=1 GOOS=android GOARCH=386   CC=i686-linux-android21-clang go build -buildmode=c-shared -o $(APP_DIR)/native/android/libairrelay_386.so $(LDFLAGS) bridge/bridge.go
 	@echo "Android 库构建完成: $(APP_DIR)/native/android/"
 
 # 构建移动平台库
 ffi-build-mobile: ffi-build-ios ffi-build-android
 	@echo "移动平台库构建完成"
+
+# 运行集成测试（需要网络）
+test-integration:
+	@echo "运行集成测试（需要网络）..."
+	@cd $(CORE_DIR) && go test -v -tags integration -timeout 60s ./pkg/discovery/
 
 # 运行 Flutter 应用
 flutter-run:

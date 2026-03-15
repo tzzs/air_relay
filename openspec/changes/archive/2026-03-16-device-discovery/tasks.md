@@ -24,6 +24,6 @@
 ## 4. Testing and Validation
 
 - [x] 4.1 Create unit tests for mDNS discovery functionality
-- [ ] 4.2 Test cross-platform compilation (at least desktop targets)
-- [ ] 4.3 Validate C-ABI interface compatibility with Flutter FFI
-- [ ] 4.4 Test device discovery between multiple instances on LAN
+- [x] 4.2 Test cross-platform compilation (at least desktop targets)
+- [x] 4.3 Validate C-ABI interface compatibility with Flutter FFI
+- [x] 4.4 Test device discovery between multiple instances on LAN

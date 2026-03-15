@@ -42,7 +42,6 @@ import (
 	"time"
 	"unsafe"
 
-	"air_relay_core/pkg/core"
 	"air_relay_core/pkg/discovery"
 	"air_relay_core/pkg/storage"
 	"air_relay_core/pkg/transport"

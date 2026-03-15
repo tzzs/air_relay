@@ -1,9 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "Bash(openspec)",
-      "Bash(git)",
-      "Bash(go)"
+      "Bash(openspec:*)",
+      "Bash(go:*)",
+      "Bash(find:*)",
+      "Bash(cd:*)",
+      "Bash(ls:*)"
     ]
   }
 }

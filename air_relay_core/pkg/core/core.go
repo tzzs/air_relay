@@ -130,12 +130,6 @@ func StartDiscovery(serviceTag string) {
 	globalDiscovery.SetCallbacks(
 		func(device *discovery.Device) {
 			// Callback when device is found
-			deviceData, err := json.Marshal(device)
-			if err != nil {
-				log.Printf("Error marshaling device data: %v", err)
-				return
-			}
-
 			EmitEvent(EventDeviceFound, map[string]interface{}{
 				"device": device,
 			})
