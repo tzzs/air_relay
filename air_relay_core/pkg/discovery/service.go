@@ -96,6 +96,11 @@ func (s *Service) StartBroadcast() error {
 
 // StartListener begins listening for other AirRelay services on the local network
 func (s *Service) StartListener(ctx context.Context) error {
+	// Callers may pass nil to mean "run until StopBroadcast"; selecting on a nil
+	// interface's Done() would panic.
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	entriesCh := make(chan *mdns.ServiceEntry, 4)
 
 	// Start the mDNS query in a goroutine
