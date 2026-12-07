@@ -10,42 +10,131 @@ jobs:
   test-go:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Set up Go
-      uses: actions/setup-go@v4
+      uses: actions/setup-go@v5
       with:
-        go-version: '1.21'
+        go-version: '1.25'
+        cache-dependency-path: air_relay_core/go.sum
+
+    - name: Resolve diff range
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        PUSH_BEFORE: ${{ github.event.before }}
+        PUSH_SHA: ${{ github.sha }}
+      run: |
+        if [ "$EVENT_NAME" = "pull_request" ]; then
+          echo "DIFF_RANGE=${PR_BASE}..${PR_HEAD}" >> "$GITHUB_ENV"
+        elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+          echo "DIFF_RANGE=${PUSH_BEFORE}..${PUSH_SHA}" >> "$GITHUB_ENV"
+        else
+          echo "DIFF_RANGE=HEAD~1..HEAD" >> "$GITHUB_ENV"
+        fi
 
     - name: Install dependencies
       run: |
         cd air_relay_core
         go mod tidy
 
-    - name: Run tests
+    - name: gofmt (changed files)
+      run: bash scripts/check_format.sh "$DIFF_RANGE"
+
+    - name: Run vet
       run: |
         cd air_relay_core
-        go test ./...
+        go vet ./...
+
+    - name: Run tests (race detector)
+      run: |
+        cd air_relay_core
+        go test -race ./...
 
     - name: Build
       run: |
         cd air_relay_core
         go build ./cmd/...
 
+  contracts-and-policy:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Resolve diff range
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        PUSH_BEFORE: ${{ github.event.before }}
+        PUSH_SHA: ${{ github.sha }}
+      run: |
+        if [ "$EVENT_NAME" = "pull_request" ]; then
+          echo "DIFF_RANGE=${PR_BASE}..${PR_HEAD}" >> "$GITHUB_ENV"
+        elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+          echo "DIFF_RANGE=${PUSH_BEFORE}..${PUSH_SHA}" >> "$GITHUB_ENV"
+        else
+          echo "DIFF_RANGE=HEAD~1..HEAD" >> "$GITHUB_ENV"
+        fi
+
+    - name: OpenSpec change layout
+      run: bash scripts/check_openspec.sh
+
+    - name: Makefile help consistency
+      run: bash scripts/check_make_help.sh
+
+    - name: Conventional Commits
+      run: bash scripts/check_commit_messages.sh "$DIFF_RANGE"
+
   test-flutter:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Set up Flutter
       uses: subosito/flutter-action@v2
       with:
         flutter-version: '3.x'
 
+    - name: Resolve diff range
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        PUSH_BEFORE: ${{ github.event.before }}
+        PUSH_SHA: ${{ github.sha }}
+      run: |
+        if [ "$EVENT_NAME" = "pull_request" ]; then
+          echo "DIFF_RANGE=${PR_BASE}..${PR_HEAD}" >> "$GITHUB_ENV"
+        elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+          echo "DIFF_RANGE=${PUSH_BEFORE}..${PUSH_SHA}" >> "$GITHUB_ENV"
+        else
+          echo "DIFF_RANGE=HEAD~1..HEAD" >> "$GITHUB_ENV"
+        fi
+
     - name: Install dependencies
       run: |
         cd air_relay_app
         flutter pub get
+
+    - name: dart format (changed files)
+      run: |
+        files=()
+        while IFS= read -r f; do
+          [ -n "$f" ] && files+=("$f")
+        done < <(git diff --name-only --diff-filter=ACM "$DIFF_RANGE" -- '*.dart')
+        if [ "${#files[@]}" -eq 0 ]; then
+          echo "no changed Dart files in $DIFF_RANGE"
+          exit 0
+        fi
+        dart format --output=none --set-exit-if-changed "${files[@]}"
 
     - name: Analyze
       run: |

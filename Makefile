@@ -1,7 +1,7 @@
 # AirRelay Project-wide Makefile
 # 用于构建跨平台的 AirRelay 应用的整体管理
 
-.PHONY: all build clean test test-integration fmt vet lint docker-build help ffi-build ffi-build-mobile ffi-build-ios ffi-build-android check-env
+.PHONY: all build clean test test-integration fmt vet lint check docker-build help ffi-build ffi-build-mobile ffi-build-ios ffi-build-android check-env
 
 # 项目变量
 BINARY_NAME=airrelay
@@ -35,6 +35,7 @@ help:
 	@echo "  fmt              - 格式化 Go 代码"
 	@echo "  vet              - 运行 Go vet 检查"
 	@echo "  lint             - 运行代码检查"
+	@echo "  check            - 运行 CI 同款契约检查（格式/OpenSpec/提交/帮助）"
 	@echo "  clean            - 清理构建产物"
 	@echo "  install          - 安装二进制文件到 $$GOPATH/bin"
 	@echo "  docker-build     - 构建 Docker 镜像"
@@ -110,6 +111,18 @@ vet:
 	@echo "运行 Go vet 检查..."
 	@cd $(CORE_DIR) && go vet ./...
 	@echo "vet 检查完成"
+
+# 运行与 CI 相同的契约检查（不含 Flutter 测试）
+CHECK_RANGE ?= origin/main..HEAD
+check: check-env-go
+	@bash scripts/check_format.sh $(CHECK_RANGE)
+	@bash scripts/check_openspec.sh
+	@bash scripts/check_make_help.sh
+	@bash scripts/check_commit_messages.sh $(CHECK_RANGE)
+	@echo "契约检查完成"
+
+check-env-go:
+	@which go > /dev/null || (echo "Go 未安装" && exit 1)
 
 # 安装到 $$GOPATH/bin
 install:
