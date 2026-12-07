@@ -13,12 +13,12 @@ import (
 
 // Device represents a discovered AirRelay device
 type Device struct {
-	Name        string
-	Addr        string
-	Port        int
-	Info        []string
-	LastSeen    time.Time
-	IsOnline    bool
+	Name     string
+	Addr     string
+	Port     int
+	Info     []string
+	LastSeen time.Time
+	IsOnline bool
 }
 
 // Service represents the mDNS discovery service
@@ -102,7 +102,15 @@ func (s *Service) StartListener(ctx context.Context) error {
 	go func() {
 		for {
 			select {
-			case entry := <-entriesCh:
+			case entry, ok := <-entriesCh:
+				if !ok {
+					// mdns.Lookup closes the channel when the query finishes;
+					// without this the loop would spin on nil entries and panic.
+					return
+				}
+				if entry == nil {
+					continue
+				}
 				deviceKey := fmt.Sprintf("%s:%d", entry.AddrV4, entry.Port)
 
 				s.deviceMutex.Lock()
