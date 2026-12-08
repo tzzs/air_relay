@@ -90,6 +90,11 @@ class AirRelayService {
   void setEventCallback(void Function(AirRelayEvent event) callback) {
     _eventCallback = callback;
 
+    // Register the low-level callback. Under the test-only stub define the Go
+    // core never runs, so registering a native callback (which the test VM
+    // cannot invoke from a Go thread) is skipped; production is unchanged.
+    if (const bool.fromEnvironment('AIRRELAY_USE_STUB_FFI')) return;
+
     // Register the low-level callback
     _bindings.setEventCallback((eventType, data) {
       AirRelayEventType eventEnum;
@@ -129,6 +134,9 @@ class AirRelayService {
       throw Exception('AirRelayService not initialized');
     }
 
+    // Test-only stub define: no Go core is running to discover over mDNS.
+    if (const bool.fromEnvironment('AIRRELAY_USE_STUB_FFI')) return;
+
     _bindings.startDiscovery(serviceTag);
   }
 
@@ -158,7 +166,8 @@ class AirRelayService {
     _bindings.downloadFile(peerIp, fileId, savePath);
   }
 
-  void downloadFileWithId(String peerIp, String fileId, String savePath, String transferId) {
+  void downloadFileWithId(
+      String peerIp, String fileId, String savePath, String transferId) {
     if (!_initialized) {
       throw Exception('AirRelayService not initialized');
     }
