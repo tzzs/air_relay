@@ -118,8 +118,8 @@ func TestGetDevices_IsConcurrentlySafe(t *testing.T) {
 func TestCheckOfflineDevices_MarksStaleDeviceOffline(t *testing.T) {
 	svc := NewService(8080)
 
-	var lostKey string
-	svc.SetCallbacks(nil, func(key string) { lostKey = key })
+	lost := make(chan string, 1)
+	svc.SetCallbacks(nil, func(key string) { lost <- key })
 
 	// Insert a device that was last seen >60 seconds ago
 	svc.deviceMutex.Lock()
@@ -142,10 +142,14 @@ func TestCheckOfflineDevices_MarksStaleDeviceOffline(t *testing.T) {
 		t.Error("expected device to be marked offline after timeout")
 	}
 
-	// Give the goroutine time to fire the callback
-	time.Sleep(10 * time.Millisecond)
-	if lostKey != "10.0.0.1:8080" {
-		t.Errorf("expected onDeviceLost to be called with key '10.0.0.1:8080', got %q", lostKey)
+	// Wait for the callback goroutine without a fixed sleep.
+	select {
+	case key := <-lost:
+		if key != "10.0.0.1:8080" {
+			t.Errorf("expected onDeviceLost to be called with key '10.0.0.1:8080', got %q", key)
+		}
+	case <-time.After(time.Second):
+		t.Error("expected onDeviceLost to be called")
 	}
 }
 
