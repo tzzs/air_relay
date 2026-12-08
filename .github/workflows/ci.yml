@@ -157,4 +157,4 @@ jobs:
     - name: Run tests
       run: |
         cd air_relay_app
-        flutter test --dart-define=AIRRELAY_USE_STUB_FFI=1
+        flutter test --dart-define=AIRRELAY_USE_STUB_FFI=true
